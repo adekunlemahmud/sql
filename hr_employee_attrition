@@ -1,0 +1,290 @@
+/* =====================================
+   HR Attrition Risk Analysis (SQL)
+   Author: Adekunle Mahmud – Junior Data Analyst
+   Date: August 2025
+   ===================================== */
+   
+
+
+## 🔍 Business Problem
+
+-- Employee turnover is costly and disruptive. HR leadership wants to better understand 
+-- **which categories of staff are most likely to leave**, and identify **key drivers of attrition**, in order to minimize future churn.
+
+
+## 📁 Dataset Description
+
+-- | Feature Type | Examples                                                                 |
+-- -----------|-------------------------------------------------------------------------|
+-- | Demographic | Age, Gender, MaritalStatus, DistanceFromHome                             |
+-- | Job Info    | Department, JobRole, JobLevel, TotalWorkingYears, YearsAtCompany          |
+-- | Satisfaction| JobSatisfaction, EnvironmentSatisfaction, WorkLifeBalance                |
+-- | Compensation| MonthlyIncome, PercentSalaryHike, StockOptionLevel                        |
+-- | Target      | **Attrition** (Yes = employee left; No = still employed)                 |
+
+---
+
+## 🧹 Step 1 – Data Cleaning
+
+-- Corrected malformed column name `"ï»¿Age"` to `Age`
+-- Added grouped categories for analysis:
+-- - `age_group` → Young / Middle / Old
+--  - `yearsatcompany_group` → New Hires / Early Tenure / Mid-Term / Long-Term / Veterans
+-- - Created custom SQL function `calc_percentage()` to simplify later calculations
+
+-- > Noted that **MonthlyRate appears inconsistent with MonthlyIncome** — flagged and excluded from core analysis.
+
+## 📊 Step 2 – Exploratory SQL Analysis
+
+### 🔸 Overall Attrition Rate
+
+-- **Total staff:** 1,470  
+-- **Attrition:** 237 staff (16.12%)
+
+### 🔸 Attrition by Age Group
+
+-- | Age Group   | % of Attrition |
+-- |-------------|----------------|
+-- | Young (18–30)     | 56%             |
+-- | Middle (31–45)    | 39%             |
+-- | Old (46–60)       | 5%              |
+
+--  *Majority of exits are among younger to mid-age employees.*
+
+### 🔸 Attrition by Tenure (YearsAtCompany)
+
+-- | Group         | Attrition % |
+-- |---------------|-------------|
+-- | **New Hires (0–2 yrs)** | Highest risk |
+-- | Early Tenure  | Medium-high |
+-- | Mid-Term      | Moderate    |
+-- | Long-Term     | Low         |
+
+-- *New staff are much more likely to churn.*
+
+### 🔸 Attrition by Department
+
+-- | Department | Attrition Count | Attrition % |
+-- |-----------|-----------------|-------------|
+-- | Sales     | High            | **Highest** |
+-- | R&D       | Highest count   | Moderate    |
+-- | HR        | Low             | Low         |
+
+### 🔸 Distance From Home
+
+-- Employees living **closer** (0–5 units) actually show **higher churn**, possibly due to younger age group concentration.
+
+### 🔸 Education Level
+
+-- Mid-level education (Bachelor/Degree holders) show the highest churn rates versus other categories.
+
+### 🔸 Engagement Metrics (New Hires focus)
+
+-- Staff who churned tended to have:
+-- **Low JobSatisfaction and EnvironmentSatisfaction**
+-- Poor **WorkLifeBalance**
+-- Many of them were **working overtime**
+
+---
+
+## 📊 Step 3 – Dashboard Layout (Power BI)
+
+-- | Visual | Insight |
+-- |--------|--------|
+-- | KPI Card | Overall attrition % |
+-- | Bar Chart | Attrition % by Department |
+-- | Stacked Column | Attrition by Tenure Group |
+-- | Line/Bar | Satisfaction scores vs attrition |
+-- | Slicers | Tenure group, Department, Gender, Education |
+
+
+
+## 🧠 Insight Summary
+
+-- Attrition risk is **highest among young, newly-recruited staff**, especially those in **Sales**, living closer to the workplace, exhibiting **low job satisfaction & poor work-life balance**, and frequently working overtime.  
+-- Mid-level educated employees are more prone to churn. Long-tenured employees show significantly **lower churn risk**.
+
+---
+
+## 📌   Files Included
+
+-- `hr_attrition_analysis.sql` – polished SQL analysis script  
+-- Power BI dashboard (to be built from SQL outputs)
+
+
+
+SELECT * FROM hr_employee_attrition;
+--  1. Data Cleaning & Preparation ----
+ALTER TABLE hr_employee_attrition
+RENAME COLUMN `ï»¿Age` TO Age;
+
+-- Create Age Group
+ALTER TABLE hr_employee_attrition
+ADD age_group text as (
+        CASE 
+            WHEN age BETWEEN 18 AND 30 THEN 'young'
+            WHEN age BETWEEN 31 AND 45 THEN 'middle'
+            WHEN age BETWEEN 46 AND 60 THEN 'old'
+            ELSE 'out of range'
+        END);
+
+-- Create Tenure Group
+ALTER TABLE hr_employee_attrition
+ADD yearsatcompany_group text as (
+        CASE 
+            WHEN YearsAtCompany BETWEEN 0 AND 2 THEN 'New Hires'
+            WHEN YearsAtCompany BETWEEN 3 AND 5 THEN 'Early Tenure'
+            WHEN YearsAtCompany BETWEEN 6 AND 10 THEN 'Mid-Term'
+            WHEN YearsAtCompany BETWEEN 11 AND 20 THEN 'Long-Term'
+            WHEN YearsAtCompany BETWEEN 21 AND 50 THEN 'Veterans'
+            ELSE 'out of range'
+        END);
+        
+-- Percentage Function
+DELIMITER //
+
+CREATE FUNCTION calc_percentage(numerator DECIMAL(10,2), denominator DECIMAL(10,2))
+RETURNS DECIMAL(5,2)
+DETERMINISTIC
+BEGIN
+    IF denominator = 0 THEN
+        RETURN 0;
+    ELSE
+        RETURN (numerator * 100.0) / denominator;
+    END IF;
+END //
+
+DELIMITER ;
+
+-- 2. Overall Attrition -----
+SELECT  
+count(*) AS Total_Staff,(sum(CASE WHEN attrition = 'Yes' THEN 1 ELSE 0 END)) AS T0tal_Churned,
+(sum(CASE WHEN attrition = 'Yes' THEN 1 ELSE 0 END)* 100.0/ count(*)) AS `%attrition`,
+(sum(CASE WHEN attrition = 'No' THEN 1 ELSE 0 END)) AS Total_Stayed,
+(sum(CASE WHEN attrition = 'No' THEN 1 ELSE 0 END)* 100.0/ count(*)) AS `%non_attrition`
+FROM hr_employee_attrition;
+
+-- 3. Attrition by AgeGroup ----
+WITH age_attrition_cte AS (
+    SELECT 
+        age_group,
+        attrition
+    FROM hr_employee_attrition
+    WHERE attrition = 'Yes'
+),
+age_group_counts AS (
+    SELECT 
+        age_group,
+        COUNT(*) AS age_group_total
+    FROM age_attrition_cte
+    GROUP BY age_group
+),
+total_count_cte AS (
+    SELECT COUNT(*) AS total_yes
+    FROM age_attrition_cte
+)
+SELECT 
+    agc.age_group,
+    agc.age_group_total,
+    calc_percentage(agc.age_group_total, t.total_yes) AS percentage
+FROM age_group_counts agc, total_count_cte t;
+
+-- 4. Raw attrition count per tenure group ----
+Select yearsatcompany_group, count(*) as Total_attrition
+from hr_employee_attrition where Attrition = 'yes' 
+group by yearsatcompany_group order by Total_attrition;
+
+
+-- 5. Attrition by Tenure Group ----
+with total_yearsatcompany_group_cte as(
+select yearsatcompany_group,count(*) as total_employees 
+from hr_employee_attrition group by yearsatcompany_group),
+ yearsatcompany_group_attrition_cte as (
+SELECT yearsatcompany_group,COUNT(*) as attrition_yes 
+FROM hr_employee_attrition WHERE attrition = 'Yes'
+group by yearsatcompany_group)
+SELECT 
+    t.yearsatcompany_group,
+    t.total_employees,
+    d.attrition_yes,
+    calc_percentage(d.attrition_yes, t.total_employees) AS attrition_percentage
+FROM total_yearsatcompany_group_cte t
+LEFT JOIN yearsatcompany_group_attrition_cte d ON t.yearsatcompany_group = d.yearsatcompany_group;
+
+-- 6. Attrition by Department ----
+with total_by_dept_cte as(
+select Department,count(*) as total_employees 
+from hr_employee_attrition group by department
+),
+ dept_attrition_cte as (
+SELECT department,COUNT(*) as attrition_yes 
+FROM hr_employee_attrition WHERE attrition = 'Yes'
+group by Department)
+SELECT 
+    t.department,
+    t.total_employees,
+    d.attrition_yes,
+    calc_percentage(d.attrition_yes, t.total_employees) AS attrition_percentage
+FROM total_by_dept_cte t
+LEFT JOIN dept_attrition_cte d ON t.department = d.department order by attrition_percentage desc;
+
+-- 7. Satisfaction Metrics Combined View ----
+CREATE VIEW vw_combined_satisfaction AS
+SELECT 
+    yearsatcompany_group,
+    'JobSatisfaction' AS satisfaction_type,
+    JobSatisfaction AS satisfaction_score,
+    COUNT(*) AS total_employees
+FROM hr_employee_attrition
+WHERE attrition = 'Yes'
+GROUP BY yearsatcompany_group, JobSatisfaction
+
+UNION ALL
+
+SELECT 
+    yearsatcompany_group,
+    'EnvironmentSatisfaction' AS satisfaction_type,
+    EnvironmentSatisfaction AS satisfaction_score,
+    COUNT(*) AS total_employees
+FROM hr_employee_attrition
+WHERE attrition = 'Yes'
+GROUP BY yearsatcompany_group, EnvironmentSatisfaction
+
+UNION ALL
+
+SELECT 
+    yearsatcompany_group,
+    'WorkLifeBalance' AS satisfaction_type,
+    WorkLifeBalance AS satisfaction_score,
+    COUNT(*) AS total_employees
+FROM hr_employee_attrition
+WHERE attrition = 'Yes'
+GROUP BY yearsatcompany_group, WorkLifeBalance;
+
+-- 8. Compensation Anomaly Check ----
+SELECT
+    CASE 
+        WHEN MonthlyIncome < MonthlyRate THEN 'ANOMALY: Income < Rate'
+        ELSE 'OK'
+    END AS rate_vs_income_flag,
+    COUNT(*) AS total_employees
+FROM hr_employee_attrition
+GROUP BY rate_vs_income_flag;
+
+-- 9. Detailed record-level inspection (example – new hires) ----
+SELECT yearsatcompany_group, WorkLifeBalance, JobSatisfaction, EnvironmentSatisfaction 
+FROM hr_employee_attrition WHERE attrition = 'Yes' and yearsatcompany_group = 'new hires'
+order by JobSatisfaction;
+
+-- Optional: Drill-down by individual YearsAtCompany
+SELECT YearsAtCompany, COUNT(*) AS total_attrition
+FROM hr_employee_attrition
+WHERE attrition = 'Yes'
+GROUP BY YearsAtCompany
+ORDER BY YearsAtCompany;
+
+-- Optional drill-down: inspect promotion history vs tenure
+select TotalWorkingYears, YearsSinceLastPromotion, YearsAtCompany
+from hr_employee_attrition where Attrition = 'yes'
+order by YearsAtCompany desc;
+
